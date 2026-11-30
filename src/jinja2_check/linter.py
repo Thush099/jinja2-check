@@ -2,13 +2,11 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 from jinja2 import Environment
-from jinja2.environment import Template
 from jinja2.exceptions import TemplateSyntaxError
-from jinja2.lexer import TokenStream
 
 
 @dataclass
@@ -21,6 +19,46 @@ class LintIssue:
 
     def __str__(self) -> str:
         return f"{self.severity.upper()} [{self.rule}] line {self.line}: {self.message}"
+
+
+_RAW_BLOCK_RE = re.compile(r"{%-?\s*raw\s*-?%}.*?{%-?\s*endraw\s*-?%}", re.DOTALL)
+_COMMENT_RE = re.compile(r"{#.*?#}", re.DOTALL)
+
+
+def _blank(match: re.Match) -> str:
+    """Replace matched text with spaces, preserving newlines so line numbers hold."""
+    return "".join("\n" if ch == "\n" else " " for ch in match.group(0))
+
+
+def _mask_literal_regions(source: str) -> str:
+    """Blank raw blocks and comments so pattern checks ignore literal text."""
+    return _COMMENT_RE.sub(_blank, _RAW_BLOCK_RE.sub(_blank, source))
+
+
+def _iter_block_tags(source: str) -> list[tuple[int, str]]:
+    """Return (line, tag name) for each block tag, using Jinja's lexer.
+
+    Lexing skips comments, string literals, and raw-block contents, so tags that
+    only appear as literal text are not reported.
+    """
+    tags: list[tuple[int, str]] = []
+    in_block = False
+    try:
+        for lineno, token_type, value in Environment().lex(source):
+            if token_type == "raw_begin":
+                tags.append((lineno, "raw"))
+            elif token_type == "raw_end":
+                tags.append((lineno, "endraw"))
+            elif token_type == "block_begin":
+                in_block = True
+            elif token_type == "name" and in_block:
+                tags.append((lineno, value))
+                in_block = False
+            elif token_type == "block_end":
+                in_block = False
+    except TemplateSyntaxError:
+        pass  # lint_source already reports the syntax error
+    return tags
 
 
 def _check_deprecated_syntax(source: str) -> list[LintIssue]:
@@ -47,22 +85,13 @@ def _check_deprecated_syntax(source: str) -> list[LintIssue]:
 def _check_assignment_operators(source: str) -> list[LintIssue]:
     """Detect = used instead of == in conditions (common mistake)."""
     issues = []
-    in_comment = False
     for i, line in enumerate(source.splitlines(), 1):
-        # Track raw block comments
-        if '{% raw %}' in line:
-            in_comment = True
-        if '{% endraw %}' in line:
-            in_comment = False
-        if in_comment:
-            continue
-        # Check for single = in if/elif conditions (not ==, !=, <=, >=)
         # Match: {% if x = y %} or {% elif x = y %}
         match = re.search(r'\{%-?\s*(?:if|elif)\s+([^%]*?)\s*-?%\}', line)
         if match:
             cond = match.group(1)
-            # Find = that is not ==, !=, <=, >=
-            if re.search(r'(?<![=!<>])=(?!=)', cond):
+            # A lone = at bracket depth 0 is an assignment, not a comparison
+            if _has_bare_assignment(cond):
                 tag_str = "{{% if " + cond.strip() + " %}}"
                 issues.append(LintIssue(
                     "error", "assignment-in-condition",
@@ -72,38 +101,53 @@ def _check_assignment_operators(source: str) -> list[LintIssue]:
     return issues
 
 
+def _has_bare_assignment(cond: str) -> bool:
+    """True if cond has a lone = at bracket depth 0 (not ==, !=, <=, >=)."""
+    depth = 0
+    for pos, ch in enumerate(cond):
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth = max(depth - 1, 0)
+        elif ch == "=" and depth == 0:
+            before = cond[pos - 1] if pos else ""
+            after = cond[pos + 1] if pos + 1 < len(cond) else ""
+            if before not in "=!<>" and after != "=":
+                return True
+    return False
+
+
 def _check_unclosed_tags(source: str) -> list[LintIssue]:
-    """Detect unclosed block tags (if/endif, for/endfor, etc.)."""
+    """Detect unclosed and mismatched block tags (if/endif, for/endfor, ...)."""
     issues = []
     stack: list[tuple[str, int]] = []
     tag_pairs = {
         "if": "endif", "for": "endfor", "block": "endblock",
         "filter": "endfilter", "with": "endwith", "call": "endcall",
-        "raw": "endraw", "autoescape": "endautoescape", "set": None,
+        "raw": "endraw", "autoescape": "endautoescape", "macro": "endmacro",
+        "trans": "endtrans", "set": None,
     }
-    open_tags = set(tag_pairs.keys())
-    close_tags = {v for v in tag_pairs.values() if v}
+    open_tags = set(tag_pairs)
+    close_tags = {end for end in tag_pairs.values() if end}
 
-    for i, line in enumerate(source.splitlines(), 1):
-        for match in re.finditer(r'\{%-?\s*(\w+)', line):
-            tag = match.group(1)
-            if tag in open_tags and tag_pairs[tag] is not None:
-                stack.append((tag, i))
-            elif tag in close_tags:
-                if stack and tag_pairs[stack[-1][0]] == tag:
-                    stack.pop()
-                elif not stack:
-                    issues.append(LintIssue(
-                        "error", "unmatched-closing-tag",
-                        f"Unexpected closing tag `{{% {tag} %}}` — no matching opening tag.",
-                        i,
-                    ))
-                else:
-                    issues.append(LintIssue(
-                        "error", "mismatched-closing-tag",
-                        f"Closing tag `{{% {tag} %}}` does not match `{{% {stack[-1][0]} %}}` opened at line {stack[-1][1]}.",
-                        i,
-                    ))
+    for line, tag in _iter_block_tags(source):
+        if tag in open_tags and tag_pairs[tag] is not None:
+            stack.append((tag, line))
+        elif tag in close_tags:
+            if stack and tag_pairs[stack[-1][0]] == tag:
+                stack.pop()
+            elif not stack:
+                issues.append(LintIssue(
+                    "error", "unmatched-closing-tag",
+                    f"Unexpected closing tag `{{% {tag} %}}` — no matching opening tag.",
+                    line,
+                ))
+            else:
+                issues.append(LintIssue(
+                    "error", "mismatched-closing-tag",
+                    f"Closing tag `{{% {tag} %}}` does not match `{{% {stack[-1][0]} %}}` opened at line {stack[-1][1]}.",
+                    line,
+                ))
 
     for tag, line in stack:
         issues.append(LintIssue(
@@ -120,13 +164,17 @@ def _check_empty_blocks(source: str) -> list[LintIssue]:
     for i, line in enumerate(source.splitlines(), 1):
         stripped = line.strip()
         # {% if ... %} immediately followed by {% endif %}
-        if re.match(r'\{%-?\s*if\b.*-?%\}\s*\{%-?\s*endif\s*-?%\}', stripped):
+        # The body is captured lazily so a nested closing tag (for example
+        # {% endif %} just before {% endfor %}) is not mistaken for emptiness.
+        if_match = re.match(r"\{%-?\s*if\b.*?-?%\}(.*?)\{%-?\s*endif\s*-?%\}", stripped)
+        if if_match and not if_match.group(1).strip():
             issues.append(LintIssue(
                 "info", "empty-if-block",
                 "Empty `if` block — remove it or add content.",
                 i,
             ))
-        if re.match(r'\{%-?\s*for\b.*-?%\}\s*\{%-?\s*endfor\s*-?%\}', stripped):
+        for_match = re.match(r"\{%-?\s*for\b.*?-?%\}(.*?)\{%-?\s*endfor\s*-?%\}", stripped)
+        if for_match and not for_match.group(1).strip():
             issues.append(LintIssue(
                 "info", "empty-for-block",
                 "Empty `for` block — remove it or add content.",
@@ -192,13 +240,17 @@ def lint_source(source: str) -> list[LintIssue]:
             e.lineno or 0,
         ))
 
+    # Pattern checks run on a copy with raw blocks and comments blanked out,
+    # so literal text is never reported as a defect. Line numbers are preserved.
+    code = _mask_literal_regions(source)
+
     # Run all custom checks regardless of parser result
-    issues.extend(_check_deprecated_syntax(source))
-    issues.extend(_check_assignment_operators(source))
+    issues.extend(_check_deprecated_syntax(code))
+    issues.extend(_check_assignment_operators(code))
     issues.extend(_check_unclosed_tags(source))
-    issues.extend(_check_empty_blocks(source))
-    issues.extend(_check_html_escaping(source))
-    issues.extend(_check_whitespace_control(source))
+    issues.extend(_check_empty_blocks(code))
+    issues.extend(_check_html_escaping(code))
+    issues.extend(_check_whitespace_control(code))
 
     # Sort by line number
     issues.sort(key=lambda x: x.line)
@@ -210,5 +262,12 @@ def lint_file(path: str | Path) -> list[LintIssue]:
     p = Path(path)
     if not p.exists():
         return [LintIssue("error", "file-not-found", f"File not found: {p}", 0)]
-    source = p.read_text(encoding="utf-8")
+    try:
+        source = p.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        return [LintIssue(
+            "error", "invalid-encoding",
+            f"File is not valid UTF-8 ({exc.reason} at byte {exc.start}) — re-save it as UTF-8.",
+            0,
+        )]
     return lint_source(source)

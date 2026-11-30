@@ -11,7 +11,9 @@ Jinja2 powers Flask, Ansible, SaltStack, MkDocs, Pelican, and Cookiecutter. Temp
 | ERROR | `syntax-error` | Broken Jinja2 syntax (parse failure) |
 | ERROR | `assignment-in-condition` | `{% if x = 5 %}` — should be `==` |
 | ERROR | `unclosed-tag` | `{% if %}` without `{% endif %}` |
+| ERROR | `invalid-encoding` | Template file is not valid UTF-8 (reported instead of crashing the scan) |
 | ERROR | `mismatched-closing-tag` | `{% endfor %}` closing an `{% if %}` |
+| ERROR | `unmatched-closing-tag` | `{% endif %}` with no matching opening tag |
 | WARNING | `deprecated-string-filter` | `\|string` deprecated in Jinja2 3.x |
 | WARNING | `deprecated-include-with` | `{% include ... with %}` without `context` |
 | INFO | `empty-if-block` | `{% if %}{% endif %}` with no content |
@@ -21,8 +23,19 @@ Jinja2 powers Flask, Ansible, SaltStack, MkDocs, Pelican, and Cookiecutter. Temp
 
 ## Install
 
+Not on PyPI yet — install straight from the repository:
+
 ```bash
-pip install jinja2-check
+pip install "jinja2-check @ git+https://github.com/Thush099/jinja2-check.git"
+```
+
+Or clone it and install in editable mode:
+
+```bash
+git clone https://github.com/Thush099/jinja2-check.git
+cd jinja2-check
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev]"
 ```
 
 ## Usage
@@ -67,13 +80,14 @@ jinja2-check templates/ --severity error
 ```yaml
 # .github/workflows/lint-templates.yml
 - name: Lint Jinja2 templates
-  run: pip install jinja2-check && jinja2-check templates/
+  run: pip install "jinja2-check @ git+https://github.com/Thush099/jinja2-check.git" && jinja2-check templates/
 ```
 
 ## How it works
 
 - Uses Jinja2's own parser (`Environment.parse()`) so syntax checking matches the real runtime.
-- Additional static checks run on the raw source for patterns the parser doesn't flag.
+- Additional static checks run on the source with `{% raw %}` blocks and comments blanked out, so literal text is never reported as a defect.
+- Block tags are read through Jinja's lexer, so tags inside strings, comments, or raw blocks are ignored.
 - Non-template files are ignored; directories are scanned for common template extensions.
 
 ## Development

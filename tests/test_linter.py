@@ -101,3 +101,58 @@ class TestLintIssue:
         assert "line 42" in str(issue)
         assert "ERROR" in str(issue)
         assert "test message" in str(issue)
+
+class TestLiteralRegions:
+    def test_raw_block_content_not_parsed(self):
+        source = "{% raw %}{% if x %}{% endraw %}"
+        assert not any(i.severity == "error" for i in lint_source(source))
+
+    def test_tags_in_comment_ignored(self):
+        source = "{# TODO: {% if x %} #}<p>hi</p>"
+        assert not any(i.rule == "unclosed-tag" for i in lint_source(source))
+
+    def test_tags_in_string_literal_ignored(self):
+        source = '{{ "literal {% if %}" }}'
+        assert not any(i.rule == "unclosed-tag" for i in lint_source(source))
+
+    def test_raw_block_keeps_line_numbers(self):
+        source = "a\n{% raw %}\n{% if %}\n{% endraw %}\nb\n{% if c %}d"
+        issues = lint_source(source)
+        unclosed = [i for i in issues if i.rule == "unclosed-tag"]
+        assert [i.line for i in unclosed] == [6]
+
+
+class TestTagBalancing:
+    def test_unclosed_macro_detected(self):
+        source = "{% macro card() %}<p>x</p>"
+        issues = lint_source(source)
+        assert any(i.rule == "unclosed-tag" and i.line == 1 for i in issues)
+
+    def test_closed_macro_ok(self):
+        source = "{% macro card() %}<p>x</p>{% endmacro %}"
+        assert not any(i.severity == "error" for i in lint_source(source))
+
+    def test_unmatched_closing_tag_detected(self):
+        assert any(i.rule == "unmatched-closing-tag" for i in lint_source("{% endif %}"))
+
+
+class TestConditionOperators:
+    def test_keyword_argument_not_flagged(self):
+        source = "{% if helper(a=1) %}x{% endif %}"
+        assert not any(i.rule == "assignment-in-condition" for i in lint_source(source))
+
+
+class TestNestedEmptyBlocks:
+    def test_for_ending_with_nested_if_not_empty(self):
+        source = "{% for x in xs %}{% if x %}{{ x|e }}{% endif %}{% endfor %}"
+        assert not any(i.rule == "empty-for-block" for i in lint_source(source))
+
+
+class TestEncoding:
+    def test_non_utf8_file_reported(self, tmp_path):
+        path = tmp_path / "latin1.html"
+        path.write_bytes(("<p>caf" + chr(233) + "</p>").encode("latin-1"))
+        issues = lint_file(path)
+        assert [i.rule for i in issues] == ["invalid-encoding"]
+        assert issues[0].severity == "error"
+

@@ -1,6 +1,6 @@
 [project]
 name = "jinja2-check"
-version = "0.1.0"
+version = "0.1.1"
 description = "Static linter for Jinja2 templates — catches errors at dev time, not runtime."
 readme = "README.md"
 requires-python = ">=3.9"
