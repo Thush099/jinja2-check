@@ -58,6 +58,19 @@ Read from stdin (pipe a template):
 cat template.html | jinja2-check --stdin
 ```
 
+### Output
+
+Every finding is prefixed with `file:line`, so a directory scan tells you which
+template to open:
+
+```
+templates/posts.html:1: ERROR [unclosed-tag] Tag `{% for %}` opened at line 1 is never closed.
+templates/_meta.html:1: WARNING [deprecated-string-filter] The |string filter is deprecated in Jinja2 3.x — use explicit str() or |e for escaping.
+```
+
+Stdin findings are labelled `<stdin>`. The `--json` output carries the same location as
+`"path"` and `"line"`.
+
 JSON output for CI:
 
 ```bash

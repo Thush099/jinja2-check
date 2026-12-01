@@ -16,8 +16,13 @@ class LintIssue:
     message: str
     line: int
     column: int = 0
+    path: str | None = None
 
     def __str__(self) -> str:
+        # A directory scan reports several files at once, so file-backed
+        # issues carry `path:line` the way a compiler does.
+        if self.path:
+            return f"{self.path}:{self.line}: {self.severity.upper()} [{self.rule}] {self.message}"
         return f"{self.severity.upper()} [{self.rule}] line {self.line}: {self.message}"
 
 
@@ -261,7 +266,9 @@ def lint_file(path: str | Path) -> list[LintIssue]:
     """Lint a Jinja2 template file."""
     p = Path(path)
     if not p.exists():
-        return [LintIssue("error", "file-not-found", f"File not found: {p}", 0)]
+        return [LintIssue(
+            "error", "file-not-found", f"File not found: {p}", 0, path=str(p),
+        )]
     try:
         source = p.read_text(encoding="utf-8")
     except UnicodeDecodeError as exc:
@@ -269,5 +276,9 @@ def lint_file(path: str | Path) -> list[LintIssue]:
             "error", "invalid-encoding",
             f"File is not valid UTF-8 ({exc.reason} at byte {exc.start}) — re-save it as UTF-8.",
             0,
+            path=str(p),
         )]
-    return lint_source(source)
+    issues = lint_source(source)
+    for issue in issues:
+        issue.path = str(p)
+    return issues

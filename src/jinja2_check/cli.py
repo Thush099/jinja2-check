@@ -33,7 +33,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.stdin:
         source = sys.stdin.read()
-        all_issues.extend(lint_source(source))
+        stdin_issues = lint_source(source)
+        for issue in stdin_issues:
+            issue.path = "<stdin>"
+        all_issues.extend(stdin_issues)
     elif args.paths:
         for path_str in args.paths:
             p = Path(path_str)
@@ -52,7 +55,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.json:
         print(json.dumps([
             {"severity": i.severity, "rule": i.rule, "message": i.message,
-             "line": i.line, "column": i.column}
+             "line": i.line, "column": i.column, "path": i.path}
             for i in filtered
         ], indent=2))
     else:

@@ -156,3 +156,23 @@ class TestEncoding:
         assert [i.rule for i in issues] == ["invalid-encoding"]
         assert issues[0].severity == "error"
 
+
+class TestFilePath:
+    def test_file_backed_issue_names_the_file(self, tmp_path):
+        path = tmp_path / "post.html"
+        path.write_text("{% if x %}<p>hi</p>", encoding="utf-8")
+        issues = lint_file(path)
+        assert issues
+        assert all(i.path == str(path) for i in issues)
+        assert str(issues[0]).startswith(f"{path}:")
+
+    def test_missing_file_names_the_path(self, tmp_path):
+        path = tmp_path / "missing.j2"
+        issue = lint_file(path)[0]
+        assert issue.path == str(path)
+        assert str(path) in str(issue)
+
+    def test_source_only_issue_keeps_line_format(self):
+        issue = lint_source("{% if x %}")[0]
+        assert issue.path is None
+        assert " line " in str(issue)
