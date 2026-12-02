@@ -39,6 +39,11 @@ class TestDeprecatedSyntax:
         issues = lint_source(source)
         assert any(i.rule == "deprecated-string-filter" for i in issues)
 
+    def test_string_filter_in_string_literal_not_flagged(self):
+        source = "{{ 'value|string' }}"
+        issues = lint_source(source)
+        assert not any(i.rule == "deprecated-string-filter" for i in issues)
+
     def test_include_with_flagged(self):
         source = '{% include "nav.html" with user %}'
         issues = lint_source(source)
@@ -67,6 +72,11 @@ class TestSafeFilter:
         source = '{{ content|safe }}'
         issues = lint_source(source)
         assert any(i.rule == "safe-filter" for i in issues)
+
+    def test_safe_filter_in_string_literal_not_flagged(self):
+        source = '{{ "foo|safe" }}'
+        issues = lint_source(source)
+        assert not any(i.rule == "safe-filter" for i in issues)
 
     def test_no_safe_ok(self):
         source = '{{ content|e }}'
@@ -140,6 +150,16 @@ class TestConditionOperators:
     def test_keyword_argument_not_flagged(self):
         source = "{% if helper(a=1) %}x{% endif %}"
         assert not any(i.rule == "assignment-in-condition" for i in lint_source(source))
+
+    def test_equals_in_string_literal_not_flagged(self):
+        cases = [
+            '{% if name == "foo=bar" %}x{% endif %}',
+            "{% if name == 'foo=bar' %}x{% endif %}",
+            '{% if url == "https://example.com?a=1&b=2" %}x{% endif %}',
+        ]
+        for source in cases:
+            issues = lint_source(source)
+            assert not any(i.rule == "assignment-in-condition" for i in issues), source
 
 
 class TestNestedEmptyBlocks:

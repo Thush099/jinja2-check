@@ -28,6 +28,13 @@ class LintIssue:
 
 _RAW_BLOCK_RE = re.compile(r"{%-?\s*raw\s*-?%}.*?{%-?\s*endraw\s*-?%}", re.DOTALL)
 _COMMENT_RE = re.compile(r"{#.*?#}", re.DOTALL)
+# String literals inside Jinja expressions; masking them keeps pattern checks
+# from mistaking delimiter/filter characters in quoted text for real syntax.
+_STRING_RE = re.compile(
+    r"'[^'\\]*(?:\\.[^'\\]*)*'"
+    r'|"[^"\\]*(?:\\.[^"\\]*)*"',
+    re.DOTALL,
+)
 
 
 def _blank(match: re.Match) -> str:
@@ -36,8 +43,9 @@ def _blank(match: re.Match) -> str:
 
 
 def _mask_literal_regions(source: str) -> str:
-    """Blank raw blocks and comments so pattern checks ignore literal text."""
-    return _COMMENT_RE.sub(_blank, _RAW_BLOCK_RE.sub(_blank, source))
+    """Blank raw blocks, comments, and string literals so pattern checks ignore literal text."""
+    masked = _COMMENT_RE.sub(_blank, _RAW_BLOCK_RE.sub(_blank, source))
+    return _STRING_RE.sub(_blank, masked)
 
 
 def _iter_block_tags(source: str) -> list[tuple[int, str]]:
@@ -107,10 +115,26 @@ def _check_assignment_operators(source: str) -> list[LintIssue]:
 
 
 def _has_bare_assignment(cond: str) -> bool:
-    """True if cond has a lone = at bracket depth 0 (not ==, !=, <=, >=)."""
+    """True if cond has a lone = at bracket depth 0 (not ==, !=, <=, >=).
+
+    String literals are skipped so that '=' inside quoted text is not mistaken
+    for an assignment operator.
+    """
     depth = 0
+    quote: str | None = None
+    escape = False
     for pos, ch in enumerate(cond):
-        if ch in "([{":
+        if quote is not None:
+            if escape:
+                escape = False
+            elif ch == "\\":
+                escape = True
+            elif ch == quote:
+                quote = None
+            continue
+        if ch in "'\"":
+            quote = ch
+        elif ch in "([{":
             depth += 1
         elif ch in ")]}":
             depth = max(depth - 1, 0)
@@ -245,8 +269,9 @@ def lint_source(source: str) -> list[LintIssue]:
             e.lineno or 0,
         ))
 
-    # Pattern checks run on a copy with raw blocks and comments blanked out,
-    # so literal text is never reported as a defect. Line numbers are preserved.
+    # Pattern checks run on a copy with raw blocks, comments, and string
+    # literals blanked out, so literal text is never reported as a defect.
+    # Line numbers are preserved.
     code = _mask_literal_regions(source)
 
     # Run all custom checks regardless of parser result
