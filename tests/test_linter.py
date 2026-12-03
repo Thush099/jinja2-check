@@ -66,6 +66,30 @@ class TestEmptyBlocks:
         issues = lint_source(source)
         assert not any(i.rule == "empty-if-block" for i in issues)
 
+    def test_empty_block_spanning_lines_flagged(self):
+        source = "{% if user %}\n{% endif %}\n"
+        issues = lint_source(source)
+        assert any(i.rule == "empty-if-block" and i.line == 1 for i in issues)
+
+    def test_empty_for_spanning_lines_flagged(self):
+        source = "{% for x in xs %}\n  {# fill in later #}\n{% endfor %}\n"
+        issues = lint_source(source)
+        assert any(i.rule == "empty-for-block" and i.line == 1 for i in issues)
+
+    def test_quoted_text_body_not_empty(self):
+        source = '{% if debug %}"debug mode"{% endif %}'
+        assert not any(i.rule == "empty-if-block" for i in lint_source(source))
+
+    def test_raw_block_body_not_empty(self):
+        source = "{% if x %}{% raw %}literal{% endraw %}{% endif %}"
+        assert not any(i.rule == "empty-if-block" for i in lint_source(source))
+
+    def test_nested_empty_if_inside_used_for_flagged(self):
+        source = "{% for x in xs %}{% if x %}{% endif %}{{ x }}{% endfor %}"
+        issues = lint_source(source)
+        assert any(i.rule == "empty-if-block" for i in issues)
+        assert not any(i.rule == "empty-for-block" for i in issues)
+
 
 class TestSafeFilter:
     def test_safe_filter_flagged(self):

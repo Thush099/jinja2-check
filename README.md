@@ -99,7 +99,8 @@ jinja2-check templates/ --severity error
 ## How it works
 
 - Uses Jinja2's own parser (`Environment.parse()`) so syntax checking matches the real runtime.
-- Additional static checks run on the source with `{% raw %}` blocks, comments, and string literals blanked out, so literal text is never reported as a defect.
+- Pattern checks run on a copy with `{% raw %}` blocks, comments, and string literals blanked out, so literal text is never reported as a defect.
+- Empty `if`/`for` blocks are paired across the whole template, so a block whose body spans several lines is still checked; only comments count as absent content, since raw blocks and quoted text render real output.
 - Block tags are read through Jinja's lexer, so tags inside strings, comments, or raw blocks are ignored.
 - Non-template files are ignored; directories are scanned for common template extensions.
 

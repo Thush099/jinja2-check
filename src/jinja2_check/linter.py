@@ -42,6 +42,19 @@ def _blank(match: re.Match) -> str:
     return "".join("\n" if ch == "\n" else " " for ch in match.group(0))
 
 
+# Block tags that require a matching closing tag (or, for `set`, do not).
+TAG_PAIRS = {
+    "if": "endif", "for": "endfor", "block": "endblock",
+    "filter": "endfilter", "with": "endwith", "call": "endcall",
+    "raw": "endraw", "autoescape": "endautoescape", "macro": "endmacro",
+    "trans": "endtrans", "set": None,
+}
+_OPEN_TAGS = set(TAG_PAIRS)
+_CLOSE_TAGS = {end for end in TAG_PAIRS.values() if end}
+_TAG_RE = re.compile(r"{%-?.*?-?%}", re.DOTALL)
+_TAG_NAME_RE = re.compile(r"{%-?\s*(\w+)")
+
+
 def _mask_literal_regions(source: str) -> str:
     """Blank raw blocks, comments, and string literals so pattern checks ignore literal text."""
     masked = _COMMENT_RE.sub(_blank, _RAW_BLOCK_RE.sub(_blank, source))
@@ -72,6 +85,28 @@ def _iter_block_tags(source: str) -> list[tuple[int, str]]:
     except TemplateSyntaxError:
         pass  # lint_source already reports the syntax error
     return tags
+
+
+def _iter_block_spans(source: str) -> list[tuple[int, str, int, int]]:
+    """Return (line, tag name, start, end) for each block tag in source order.
+
+    Spans are found on a masked copy where comments, raw blocks, and string
+    literals are blanked. Masking preserves length, so the offsets line up with
+    the original source while tags that only appear as literal text are ignored.
+    """
+    masked = _mask_literal_regions(source)
+    spans: list[tuple[int, str, int, int]] = []
+    for match in _TAG_RE.finditer(masked):
+        name = _TAG_NAME_RE.match(match.group(0))
+        if not name:
+            continue
+        spans.append((
+            source.count("\n", 0, match.start()) + 1,
+            name.group(1),
+            match.start(),
+            match.end(),
+        ))
+    return spans
 
 
 def _check_deprecated_syntax(source: str) -> list[LintIssue]:
@@ -150,20 +185,12 @@ def _check_unclosed_tags(source: str) -> list[LintIssue]:
     """Detect unclosed and mismatched block tags (if/endif, for/endfor, ...)."""
     issues = []
     stack: list[tuple[str, int]] = []
-    tag_pairs = {
-        "if": "endif", "for": "endfor", "block": "endblock",
-        "filter": "endfilter", "with": "endwith", "call": "endcall",
-        "raw": "endraw", "autoescape": "endautoescape", "macro": "endmacro",
-        "trans": "endtrans", "set": None,
-    }
-    open_tags = set(tag_pairs)
-    close_tags = {end for end in tag_pairs.values() if end}
 
     for line, tag in _iter_block_tags(source):
-        if tag in open_tags and tag_pairs[tag] is not None:
+        if tag in _OPEN_TAGS and TAG_PAIRS[tag] is not None:
             stack.append((tag, line))
-        elif tag in close_tags:
-            if stack and tag_pairs[stack[-1][0]] == tag:
+        elif tag in _CLOSE_TAGS:
+            if stack and TAG_PAIRS[stack[-1][0]] == tag:
                 stack.pop()
             elif not stack:
                 issues.append(LintIssue(
@@ -188,27 +215,29 @@ def _check_unclosed_tags(source: str) -> list[LintIssue]:
 
 
 def _check_empty_blocks(source: str) -> list[LintIssue]:
-    """Detect empty if/for blocks (likely a mistake)."""
+    """Detect empty if/for blocks (likely a mistake).
+
+    Blocks are matched with a tag stack over the whole template, so a body
+    spanning several lines is checked too and nested blocks pair correctly.
+    Comments render nothing and are blanked before the body is measured;
+    string literals and raw blocks are kept because they do render text.
+    """
     issues = []
-    for i, line in enumerate(source.splitlines(), 1):
-        stripped = line.strip()
-        # {% if ... %} immediately followed by {% endif %}
-        # The body is captured lazily so a nested closing tag (for example
-        # {% endif %} just before {% endfor %}) is not mistaken for emptiness.
-        if_match = re.match(r"\{%-?\s*if\b.*?-?%\}(.*?)\{%-?\s*endif\s*-?%\}", stripped)
-        if if_match and not if_match.group(1).strip():
-            issues.append(LintIssue(
-                "info", "empty-if-block",
-                "Empty `if` block — remove it or add content.",
-                i,
-            ))
-        for_match = re.match(r"\{%-?\s*for\b.*?-?%\}(.*?)\{%-?\s*endfor\s*-?%\}", stripped)
-        if for_match and not for_match.group(1).strip():
-            issues.append(LintIssue(
-                "info", "empty-for-block",
-                "Empty `for` block — remove it or add content.",
-                i,
-            ))
+    content = _COMMENT_RE.sub(_blank, source)
+    stack: list[tuple[str, int, int]] = []
+    for line, tag, start, end in _iter_block_spans(source):
+        if tag in _OPEN_TAGS and TAG_PAIRS[tag] is not None:
+            stack.append((tag, line, end))
+        elif tag in _CLOSE_TAGS:
+            if stack and TAG_PAIRS[stack[-1][0]] == tag:
+                open_tag, open_line, body_start = stack.pop()
+                if open_tag in ("if", "for") and not content[body_start:start].strip():
+                    issues.append(LintIssue(
+                        "info", f"empty-{open_tag}-block",
+                        f"Empty `{open_tag}` block — remove it or add content.",
+                        open_line,
+                    ))
+    issues.sort(key=lambda issue: issue.line)
     return issues
 
 
@@ -278,7 +307,7 @@ def lint_source(source: str) -> list[LintIssue]:
     issues.extend(_check_deprecated_syntax(code))
     issues.extend(_check_assignment_operators(code))
     issues.extend(_check_unclosed_tags(source))
-    issues.extend(_check_empty_blocks(code))
+    issues.extend(_check_empty_blocks(source))
     issues.extend(_check_html_escaping(code))
     issues.extend(_check_whitespace_control(code))
 
