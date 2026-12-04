@@ -32,6 +32,26 @@ class TestAssignmentInCondition:
         issues = lint_source(source)
         assert not any(i.rule == "assignment-in-condition" for i in issues)
 
+    def test_single_equals_after_modulo_flagged(self):
+        source = '{% if count % 2 = 0 %}hi{% endif %}'
+        issues = lint_source(source)
+        assert any(i.rule == "assignment-in-condition" for i in issues)
+
+    def test_modulo_comparison_ok(self):
+        source = '{% if count % 2 == 0 %}hi{% endif %}'
+        issues = lint_source(source)
+        assert not any(i.rule == "assignment-in-condition" for i in issues)
+
+    def test_multiline_condition_flagged(self):
+        source = '{% if count\n     = 0 %}hi{% endif %}'
+        issues = lint_source(source)
+        assert any(i.rule == "assignment-in-condition" and i.line == 1 for i in issues)
+
+    def test_single_equals_in_elif_flagged(self):
+        source = '{% if x %}a{% elif x = 5 %}b{% endif %}'
+        issues = lint_source(source)
+        assert any(i.rule == "assignment-in-condition" for i in issues)
+
 
 class TestDeprecatedSyntax:
     def test_string_filter_flagged(self):

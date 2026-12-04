@@ -133,19 +133,26 @@ def _check_deprecated_syntax(source: str) -> list[LintIssue]:
 def _check_assignment_operators(source: str) -> list[LintIssue]:
     """Detect = used instead of == in conditions (common mistake)."""
     issues = []
-    for i, line in enumerate(source.splitlines(), 1):
-        # Match: {% if x = y %} or {% elif x = y %}
-        match = re.search(r'\{%-?\s*(?:if|elif)\s+([^%]*?)\s*-?%\}', line)
-        if match:
-            cond = match.group(1)
-            # A lone = at bracket depth 0 is an assignment, not a comparison
-            if _has_bare_assignment(cond):
-                tag_str = "{{% if " + cond.strip() + " %}}"
-                issues.append(LintIssue(
-                    "error", "assignment-in-condition",
-                    f"Single `=` in condition (use `==` for comparison): {tag_str}",
-                    i,
-                ))
+    # Scan whole tags rather than lines: Jinja allows conditions to span lines,
+    # and a condition can contain '%' (e.g. modulo) without ending the tag.
+    for match in _TAG_RE.finditer(source):
+        tag = match.group(0)
+        name = _TAG_NAME_RE.match(tag)
+        if not name or name.group(1) not in {"if", "elif"}:
+            continue
+        condition = tag[name.end():]
+        if condition.endswith("%}"):
+            condition = condition[:-2]
+        condition = condition.rstrip("-").strip()
+        # A lone = at bracket depth 0 is an assignment, not a comparison
+        if _has_bare_assignment(condition):
+            line = source.count("\n", 0, match.start()) + 1
+            tag_str = "{% " + name.group(1) + " " + condition + " %}"
+            issues.append(LintIssue(
+                "error", "assignment-in-condition",
+                f"Single `=` in condition (use `==` for comparison): {tag_str}",
+                line,
+            ))
     return issues
 
 
