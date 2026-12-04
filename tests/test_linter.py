@@ -39,6 +39,11 @@ class TestDeprecatedSyntax:
         issues = lint_source(source)
         assert any(i.rule == "deprecated-string-filter" for i in issues)
 
+    def test_string_filter_after_attribute_access_flagged(self):
+        source = '{{ user.attr|string }}'
+        issues = lint_source(source)
+        assert any(i.rule == "deprecated-string-filter" for i in issues)
+
     def test_string_filter_in_string_literal_not_flagged(self):
         source = "{{ 'value|string' }}"
         issues = lint_source(source)

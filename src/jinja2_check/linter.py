@@ -114,7 +114,7 @@ def _check_deprecated_syntax(source: str) -> list[LintIssue]:
     issues = []
     for i, line in enumerate(source.splitlines(), 1):
         # Deprecated: |string filter (use |e or explicit conversion)
-        if re.search(r'\|\s*string\b', line) and 'attr' not in line:
+        if re.search(r'\|\s*string\b', line):
             issues.append(LintIssue(
                 "warning", "deprecated-string-filter",
                 "The |string filter is deprecated in Jinja2 3.x — use explicit str() or |e for escaping.",
