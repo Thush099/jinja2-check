@@ -58,9 +58,50 @@ _JINJA_RE = re.compile(r"{{.*?}}|{%.*?%}", re.DOTALL)
 
 
 def _mask_literal_regions(source: str) -> str:
-    """Blank raw blocks, comments, and string literals so pattern checks ignore literal text."""
+    """Blank raw blocks, comments, and strings inside Jinja markup.
+
+    Only quoted text inside `{{ ... }}` or `{% ... %}` is a Jinja string. HTML
+    prose also contains apostrophes and quotes, and blanking every quote pair
+    could swallow a real tag that sits between them (for example
+    `It's {{ value|safe }} isn't`). Scan tags explicitly so prose quotes are
+    left alone while Jinja string literals are hidden from pattern checks.
+    """
     masked = _COMMENT_RE.sub(_blank, _RAW_BLOCK_RE.sub(_blank, source))
-    return _STRING_RE.sub(_blank, masked)
+    chars = list(masked)
+    pos = 0
+    length = len(masked)
+
+    while pos < length - 1:
+        opener = masked[pos:pos + 2]
+        if opener not in ("{{", "{%"):
+            pos += 1
+            continue
+        close = "}}" if opener == "{{" else "%}"
+        end = pos + 2
+        quote: str | None = None
+        while end < length:
+            ch = masked[end]
+            if quote is not None:
+                if ch == "\\":
+                    end += 2
+                    continue
+                if ch == quote:
+                    quote = None
+                end += 1
+                continue
+            if ch in "'\"":
+                quote = ch
+            elif masked.startswith(close, end):
+                break
+            end += 1
+
+        if end >= length:
+            break
+        tag = masked[pos:end + 2]
+        chars[pos:end + 2] = _STRING_RE.sub(_blank, tag)
+        pos = end + 2
+
+    return "".join(chars)
 
 
 def _iter_block_tags(source: str) -> list[tuple[int, str]]:

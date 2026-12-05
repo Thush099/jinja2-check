@@ -64,6 +64,11 @@ class TestDeprecatedSyntax:
         issues = lint_source(source)
         assert any(i.rule == "deprecated-string-filter" for i in issues)
 
+    def test_string_filter_between_prose_apostrophes_flagged(self):
+        source = "<p>It's {{ value|string }} isn't it?</p>"
+        issues = lint_source(source)
+        assert any(i.rule == "deprecated-string-filter" for i in issues)
+
     def test_string_filter_in_string_literal_not_flagged(self):
         source = "{{ 'value|string' }}"
         issues = lint_source(source)
@@ -101,6 +106,11 @@ class TestEmptyBlocks:
         issues = lint_source(source)
         assert any(i.rule == "empty-for-block" and i.line == 1 for i in issues)
 
+    def test_empty_if_between_prose_apostrophes_flagged(self):
+        source = "<p>It's {% if x %}{% endif %} isn't it?</p>"
+        issues = lint_source(source)
+        assert any(i.rule == "empty-if-block" for i in issues)
+
     def test_quoted_text_body_not_empty(self):
         source = '{% if debug %}"debug mode"{% endif %}'
         assert not any(i.rule == "empty-if-block" for i in lint_source(source))
@@ -121,6 +131,11 @@ class TestSafeFilter:
         source = '{{ content|safe }}'
         issues = lint_source(source)
         assert any(i.rule == "safe-filter" for i in issues)
+
+    def test_safe_filter_between_prose_apostrophes_flagged(self):
+        source = "<p>It's {{ user.bio|safe }} isn't it?</p>"
+        issues = lint_source(source)
+        assert any(i.rule == "safe-filter" and i.line == 1 for i in issues)
 
     def test_safe_filter_in_string_literal_not_flagged(self):
         source = '{{ "foo|safe" }}'
