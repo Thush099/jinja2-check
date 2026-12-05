@@ -153,6 +153,11 @@ class TestLintFile:
         issues = lint_file(tmp_path / "missing.j2")
         assert any(i.rule == "file-not-found" for i in issues)
 
+    def test_directory_path_reports_read_error(self, tmp_path):
+        issues = lint_file(tmp_path)
+        assert [i.rule for i in issues] == ["file-read-error"]
+        assert issues[0].path == str(tmp_path)
+
 
 class TestLintIssue:
     def test_str_format(self):
@@ -173,6 +178,12 @@ class TestLiteralRegions:
     def test_tags_in_string_literal_ignored(self):
         source = '{{ "literal {% if %}" }}'
         assert not any(i.rule == "unclosed-tag" for i in lint_source(source))
+
+    def test_prose_containing_filter_markup_not_flagged(self):
+        source = "<p>Use |safe and |string in documentation.</p>"
+        rules = {i.rule for i in lint_source(source)}
+        assert "safe-filter" not in rules
+        assert "deprecated-string-filter" not in rules
 
     def test_raw_block_keeps_line_numbers(self):
         source = "a\n{% raw %}\n{% if %}\n{% endraw %}\nb\n{% if c %}d"

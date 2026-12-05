@@ -53,6 +53,8 @@ _OPEN_TAGS = set(TAG_PAIRS)
 _CLOSE_TAGS = {end for end in TAG_PAIRS.values() if end}
 _TAG_RE = re.compile(r"{%-?.*?-?%}", re.DOTALL)
 _TAG_NAME_RE = re.compile(r"{%-?\s*(\w+)")
+# Real Jinja expressions/tags only; prose containing `|safe` is not a filter.
+_JINJA_RE = re.compile(r"{{.*?}}|{%.*?%}", re.DOTALL)
 
 
 def _mask_literal_regions(source: str) -> str:
@@ -109,23 +111,32 @@ def _iter_block_spans(source: str) -> list[tuple[int, str, int, int]]:
     return spans
 
 
+def _iter_jinja_fragments(source: str):
+    """Yield (first_line, fragment) for real Jinja expressions and tags only."""
+    for match in _JINJA_RE.finditer(source):
+        first_line = source.count("\n", 0, match.start()) + 1
+        yield first_line, match.group(0)
+
+
 def _check_deprecated_syntax(source: str) -> list[LintIssue]:
-    """Detect deprecated Jinja2 patterns."""
+    """Detect deprecated Jinja2 patterns inside actual Jinja markup."""
     issues = []
-    for i, line in enumerate(source.splitlines(), 1):
+    for first_line, fragment in _iter_jinja_fragments(source):
         # Deprecated: |string filter (use |e or explicit conversion)
-        if re.search(r'\|\s*string\b', line):
+        for match in re.finditer(r'\|\s*string\b', fragment):
+            line = first_line + fragment.count("\n", 0, match.start())
             issues.append(LintIssue(
                 "warning", "deprecated-string-filter",
                 "The |string filter is deprecated in Jinja2 3.x — use explicit str() or |e for escaping.",
-                i,
+                line,
             ))
         # Deprecated: {% include %} with `with` context (use `with context`)
-        if re.search(r'\{%\s*include\s+.*\bwith\b(?!\s+context)', line):
+        for match in re.finditer(r'\{%\s*include\s+.*\bwith\b(?!\s+context)', fragment):
+            line = first_line + fragment.count("\n", 0, match.start())
             issues.append(LintIssue(
                 "warning", "deprecated-include-with",
                 "`include ... with` is ambiguous — use `include ... with context` or `without context`.",
-                i,
+                line,
             ))
     return issues
 
@@ -260,12 +271,13 @@ def _check_missing_else(source: str) -> list[LintIssue]:
 def _check_html_escaping(source: str) -> list[LintIssue]:
     """Warn about |safe filter usage (potential XSS risk)."""
     issues = []
-    for i, line in enumerate(source.splitlines(), 1):
-        if re.search(r'\|\s*safe\b', line):
+    for first_line, fragment in _iter_jinja_fragments(source):
+        for match in re.finditer(r'\|\s*safe\b', fragment):
+            line = first_line + fragment.count("\n", 0, match.start())
             issues.append(LintIssue(
                 "info", "safe-filter",
                 "Use of `|safe` — ensure the value is trusted/escaped to prevent XSS.",
-                i,
+                line,
             ))
     return issues
 
@@ -336,6 +348,13 @@ def lint_file(path: str | Path) -> list[LintIssue]:
         return [LintIssue(
             "error", "invalid-encoding",
             f"File is not valid UTF-8 ({exc.reason} at byte {exc.start}) — re-save it as UTF-8.",
+            0,
+            path=str(p),
+        )]
+    except OSError as exc:
+        return [LintIssue(
+            "error", "file-read-error",
+            f"Could not read file: {exc}",
             0,
             path=str(p),
         )]

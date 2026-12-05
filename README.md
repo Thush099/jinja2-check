@@ -12,6 +12,8 @@ Jinja2 powers Flask, Ansible, SaltStack, MkDocs, Pelican, and Cookiecutter. Temp
 | ERROR | `assignment-in-condition` | `{% if x = 5 %}` — should be `==` |
 | ERROR | `unclosed-tag` | `{% if %}` without `{% endif %}` |
 | ERROR | `invalid-encoding` | Template file is not valid UTF-8 (reported instead of crashing the scan) |
+| ERROR | `file-not-found` | Template file does not exist |
+| ERROR | `file-read-error` | File exists but could not be read (permissions, directory, I/O) |
 | ERROR | `mismatched-closing-tag` | `{% endfor %}` closing an `{% if %}` |
 | ERROR | `unmatched-closing-tag` | `{% endif %}` with no matching opening tag |
 | WARNING | `deprecated-string-filter` | `\|string` deprecated in Jinja2 3.x |
