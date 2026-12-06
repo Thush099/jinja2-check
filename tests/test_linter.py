@@ -148,6 +148,27 @@ class TestSafeFilter:
         assert not any(i.rule == "safe-filter" for i in issues)
 
 
+class TestBuiltInExtensions:
+    """Valid optional Jinja2 tags should not be reported as syntax errors."""
+
+    @pytest.mark.parametrize("source", [
+        "{% trans %}Hello{% endtrans %}",
+        "{% trans count=n %}One{% pluralize %}Many{% endtrans %}",
+        "{% for x in xs %}{% if x %}{% break %}{% endif %}{% endfor %}",
+        "{% for x in xs %}{% if x %}{% continue %}{% endif %}{% endfor %}",
+    ])
+    def test_optional_tags_parse(self, source):
+        assert not any(i.rule == "syntax-error" for i in lint_source(source))
+
+    def test_do_tag_parses(self):
+        source = "{% do items.append(1) %}"
+        assert not any(i.rule == "syntax-error" for i in lint_source(source))
+
+    def test_trans_block_is_balanced(self):
+        source = "{% trans %}Hello{% endtrans %}"
+        assert not any(i.rule in {"unclosed-tag", "unmatched-closing-tag"} for i in lint_source(source))
+
+
 class TestCleanTemplate:
     def test_valid_template_no_errors(self):
         source = '''{% extends "base.html" %}

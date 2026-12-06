@@ -9,6 +9,15 @@ from jinja2 import Environment
 from jinja2.exceptions import TemplateSyntaxError
 
 
+# Parse optional tags that ship with Jinja2. Flask-Babel templates use the
+# i18n extension, and applications may enable `do` or loop controls.
+JINJA_EXTENSIONS = (
+    "jinja2.ext.i18n",
+    "jinja2.ext.do",
+    "jinja2.ext.loopcontrols",
+)
+
+
 @dataclass
 class LintIssue:
     severity: str  # "error" | "warning" | "info"
@@ -113,7 +122,7 @@ def _iter_block_tags(source: str) -> list[tuple[int, str]]:
     tags: list[tuple[int, str]] = []
     in_block = False
     try:
-        for lineno, token_type, value in Environment().lex(source):
+        for lineno, token_type, value in Environment(extensions=JINJA_EXTENSIONS).lex(source):
             if token_type == "raw_begin":
                 tags.append((lineno, "raw"))
             elif token_type == "raw_end":
@@ -348,7 +357,7 @@ def lint_source(source: str) -> list[LintIssue]:
     issues: list[LintIssue] = []
 
     # Try to parse with Jinja2 (catches syntax errors)
-    env = Environment()
+    env = Environment(extensions=JINJA_EXTENSIONS)
     try:
         env.parse(source)
     except TemplateSyntaxError as e:
