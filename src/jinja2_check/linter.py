@@ -15,6 +15,7 @@ JINJA_EXTENSIONS = (
     "jinja2.ext.i18n",
     "jinja2.ext.do",
     "jinja2.ext.loopcontrols",
+    "jinja2.ext.debug",
 )
 
 

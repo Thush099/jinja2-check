@@ -164,6 +164,10 @@ class TestBuiltInExtensions:
         source = "{% do items.append(1) %}"
         assert not any(i.rule == "syntax-error" for i in lint_source(source))
 
+    def test_debug_tag_parses(self):
+        source = "{% debug %}"
+        assert not any(i.rule == "syntax-error" for i in lint_source(source))
+
     def test_trans_block_is_balanced(self):
         source = "{% trans %}Hello{% endtrans %}"
         assert not any(i.rule in {"unclosed-tag", "unmatched-closing-tag"} for i in lint_source(source))
