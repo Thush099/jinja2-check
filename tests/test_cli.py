@@ -1,4 +1,5 @@
 """Tests for path reporting and JSON output in the CLI."""
+
 import json
 
 from jinja2_check.cli import main
@@ -18,7 +19,7 @@ def test_directory_scan_names_the_file(tmp_path, capsys):
     root = _tree(tmp_path)
     assert main([str(root)]) == 1
     out = capsys.readouterr().out
-    finding_lines = [l for l in out.splitlines() if "[unclosed-tag]" in l]
+    finding_lines = [line for line in out.splitlines() if "[unclosed-tag]" in line]
     assert finding_lines
     # Without the path a directory scan cannot be acted on.
     assert all(line.startswith(str(root) + "/posts.html:") for line in finding_lines)

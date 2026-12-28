@@ -1,4 +1,5 @@
 """Core linting logic using Jinja2's own parser for accuracy."""
+
 from __future__ import annotations
 
 import re
@@ -7,7 +8,6 @@ from pathlib import Path
 
 from jinja2 import Environment
 from jinja2.exceptions import TemplateSyntaxError
-
 
 # Parse optional tags that ship with Jinja2. Flask-Babel templates use the
 # i18n extension, and applications may enable `do` or loop controls.
@@ -54,10 +54,17 @@ def _blank(match: re.Match) -> str:
 
 # Block tags that require a matching closing tag (or, for `set`, do not).
 TAG_PAIRS = {
-    "if": "endif", "for": "endfor", "block": "endblock",
-    "filter": "endfilter", "with": "endwith", "call": "endcall",
-    "raw": "endraw", "autoescape": "endautoescape", "macro": "endmacro",
-    "trans": "endtrans", "set": None,
+    "if": "endif",
+    "for": "endfor",
+    "block": "endblock",
+    "filter": "endfilter",
+    "with": "endwith",
+    "call": "endcall",
+    "raw": "endraw",
+    "autoescape": "endautoescape",
+    "macro": "endmacro",
+    "trans": "endtrans",
+    "set": None,
 }
 _OPEN_TAGS = set(TAG_PAIRS)
 _CLOSE_TAGS = {end for end in TAG_PAIRS.values() if end}
@@ -82,7 +89,7 @@ def _mask_literal_regions(source: str) -> str:
     length = len(masked)
 
     while pos < length - 1:
-        opener = masked[pos:pos + 2]
+        opener = masked[pos : pos + 2]
         if opener not in ("{{", "{%"):
             pos += 1
             continue
@@ -107,8 +114,8 @@ def _mask_literal_regions(source: str) -> str:
 
         if end >= length:
             break
-        tag = masked[pos:end + 2]
-        chars[pos:end + 2] = _STRING_RE.sub(_blank, tag)
+        tag = masked[pos : end + 2]
+        chars[pos : end + 2] = _STRING_RE.sub(_blank, tag)
         pos = end + 2
 
     return "".join(chars)
@@ -123,7 +130,9 @@ def _iter_block_tags(source: str) -> list[tuple[int, str]]:
     tags: list[tuple[int, str]] = []
     in_block = False
     try:
-        for lineno, token_type, value in Environment(extensions=JINJA_EXTENSIONS).lex(source):
+        for lineno, token_type, value in Environment(
+            autoescape=True, extensions=JINJA_EXTENSIONS
+        ).lex(source):
             if token_type == "raw_begin":
                 tags.append((lineno, "raw"))
             elif token_type == "raw_end":
@@ -153,12 +162,14 @@ def _iter_block_spans(source: str) -> list[tuple[int, str, int, int]]:
         name = _TAG_NAME_RE.match(match.group(0))
         if not name:
             continue
-        spans.append((
-            source.count("\n", 0, match.start()) + 1,
-            name.group(1),
-            match.start(),
-            match.end(),
-        ))
+        spans.append(
+            (
+                source.count("\n", 0, match.start()) + 1,
+                name.group(1),
+                match.start(),
+                match.end(),
+            )
+        )
     return spans
 
 
@@ -174,21 +185,27 @@ def _check_deprecated_syntax(source: str) -> list[LintIssue]:
     issues = []
     for first_line, fragment in _iter_jinja_fragments(source):
         # Deprecated: |string filter (use |e or explicit conversion)
-        for match in re.finditer(r'\|\s*string\b', fragment):
+        for match in re.finditer(r"\|\s*string\b", fragment):
             line = first_line + fragment.count("\n", 0, match.start())
-            issues.append(LintIssue(
-                "warning", "deprecated-string-filter",
-                "The |string filter is deprecated in Jinja2 3.x — use explicit str() or |e for escaping.",
-                line,
-            ))
+            issues.append(
+                LintIssue(
+                    "warning",
+                    "deprecated-string-filter",
+                    "The |string filter is deprecated in Jinja2 3.x — use explicit str() or |e for escaping.",
+                    line,
+                )
+            )
         # Deprecated: {% include %} with `with` context (use `with context`)
-        for match in re.finditer(r'\{%\s*include\s+.*\bwith\b(?!\s+context)', fragment):
+        for match in re.finditer(r"\{%\s*include\s+.*\bwith\b(?!\s+context)", fragment):
             line = first_line + fragment.count("\n", 0, match.start())
-            issues.append(LintIssue(
-                "warning", "deprecated-include-with",
-                "`include ... with` is ambiguous — use `include ... with context` or `without context`.",
-                line,
-            ))
+            issues.append(
+                LintIssue(
+                    "warning",
+                    "deprecated-include-with",
+                    "`include ... with` is ambiguous — use `include ... with context` or `without context`.",
+                    line,
+                )
+            )
     return issues
 
 
@@ -202,7 +219,7 @@ def _check_assignment_operators(source: str) -> list[LintIssue]:
         name = _TAG_NAME_RE.match(tag)
         if not name or name.group(1) not in {"if", "elif"}:
             continue
-        condition = tag[name.end():]
+        condition = tag[name.end() :]
         if condition.endswith("%}"):
             condition = condition[:-2]
         condition = condition.rstrip("-").strip()
@@ -210,11 +227,14 @@ def _check_assignment_operators(source: str) -> list[LintIssue]:
         if _has_bare_assignment(condition):
             line = source.count("\n", 0, match.start()) + 1
             tag_str = "{% " + name.group(1) + " " + condition + " %}"
-            issues.append(LintIssue(
-                "error", "assignment-in-condition",
-                f"Single `=` in condition (use `==` for comparison): {tag_str}",
-                line,
-            ))
+            issues.append(
+                LintIssue(
+                    "error",
+                    "assignment-in-condition",
+                    f"Single `=` in condition (use `==` for comparison): {tag_str}",
+                    line,
+                )
+            )
     return issues
 
 
@@ -262,24 +282,33 @@ def _check_unclosed_tags(source: str) -> list[LintIssue]:
             if stack and TAG_PAIRS[stack[-1][0]] == tag:
                 stack.pop()
             elif not stack:
-                issues.append(LintIssue(
-                    "error", "unmatched-closing-tag",
-                    f"Unexpected closing tag `{{% {tag} %}}` — no matching opening tag.",
-                    line,
-                ))
+                issues.append(
+                    LintIssue(
+                        "error",
+                        "unmatched-closing-tag",
+                        f"Unexpected closing tag `{{% {tag} %}}` — no matching opening tag.",
+                        line,
+                    )
+                )
             else:
-                issues.append(LintIssue(
-                    "error", "mismatched-closing-tag",
-                    f"Closing tag `{{% {tag} %}}` does not match `{{% {stack[-1][0]} %}}` opened at line {stack[-1][1]}.",
-                    line,
-                ))
+                issues.append(
+                    LintIssue(
+                        "error",
+                        "mismatched-closing-tag",
+                        f"Closing tag `{{% {tag} %}}` does not match `{{% {stack[-1][0]} %}}` opened at line {stack[-1][1]}.",
+                        line,
+                    )
+                )
 
     for tag, line in stack:
-        issues.append(LintIssue(
-            "error", "unclosed-tag",
-            f"Tag `{{% {tag} %}}` opened at line {line} is never closed.",
-            line,
-        ))
+        issues.append(
+            LintIssue(
+                "error",
+                "unclosed-tag",
+                f"Tag `{{% {tag} %}}` opened at line {line} is never closed.",
+                line,
+            )
+        )
     return issues
 
 
@@ -301,21 +330,21 @@ def _check_empty_blocks(source: str) -> list[LintIssue]:
             if stack and TAG_PAIRS[stack[-1][0]] == tag:
                 open_tag, open_line, body_start = stack.pop()
                 if open_tag in ("if", "for") and not content[body_start:start].strip():
-                    issues.append(LintIssue(
-                        "info", f"empty-{open_tag}-block",
-                        f"Empty `{open_tag}` block — remove it or add content.",
-                        open_line,
-                    ))
+                    issues.append(
+                        LintIssue(
+                            "info",
+                            f"empty-{open_tag}-block",
+                            f"Empty `{open_tag}` block — remove it or add content.",
+                            open_line,
+                        )
+                    )
     issues.sort(key=lambda issue: issue.line)
     return issues
 
 
 def _check_missing_else(source: str) -> list[LintIssue]:
     """Suggest using else in for loops that might produce empty output."""
-    issues = []
-    for i, line in enumerate(source.splitlines(), 1):
-        # {% for ... %} ... {% endfor %} without {% else %}
-        pass  # This is too context-dependent to check per-line
+    issues: list[LintIssue] = []
     return issues
 
 
@@ -323,13 +352,16 @@ def _check_html_escaping(source: str) -> list[LintIssue]:
     """Warn about |safe filter usage (potential XSS risk)."""
     issues = []
     for first_line, fragment in _iter_jinja_fragments(source):
-        for match in re.finditer(r'\|\s*safe\b', fragment):
+        for match in re.finditer(r"\|\s*safe\b", fragment):
             line = first_line + fragment.count("\n", 0, match.start())
-            issues.append(LintIssue(
-                "info", "safe-filter",
-                "Use of `|safe` — ensure the value is trusted/escaped to prevent XSS.",
-                line,
-            ))
+            issues.append(
+                LintIssue(
+                    "info",
+                    "safe-filter",
+                    "Use of `|safe` — ensure the value is trusted/escaped to prevent XSS.",
+                    line,
+                )
+            )
     return issues
 
 
@@ -337,18 +369,26 @@ def _check_whitespace_control(source: str) -> list[LintIssue]:
     """Info about inconsistent whitespace control."""
     issues = []
     lines = source.splitlines()
-    has_trim = any('{%-' in l or '-%}' in l or '{{-' in l or '-}}' in l for l in lines)
-    has_no_trim = any(('{%' in l and '{%-' not in l and '%}' in l and '-%}' not in l) for l in lines)
+    has_trim = any(
+        "{%-" in line or "-%}" in line or "{{-" in line or "-}}" in line for line in lines
+    )
+    has_no_trim = any(
+        ("{%" in line and "{%-" not in line and "%}" in line and "-%}" not in line)
+        for line in lines
+    )
     if has_trim and has_no_trim:
         # Find first inconsistency
         for i, line in enumerate(lines, 1):
-            if '{%-' in line or '-%}' in line:
-                issues.append(LintIssue(
-                    "info", "inconsistent-whitespace",
-                    "Template mixes whitespace control (`{%-`) and non-whitespace control (`{%`). "
-                    "Consider being consistent for predictable output.",
-                    i,
-                ))
+            if "{%-" in line or "-%}" in line:
+                issues.append(
+                    LintIssue(
+                        "info",
+                        "inconsistent-whitespace",
+                        "Template mixes whitespace control (`{%-`) and non-whitespace control (`{%`). "
+                        "Consider being consistent for predictable output.",
+                        i,
+                    )
+                )
                 break
     return issues
 
@@ -358,15 +398,18 @@ def lint_source(source: str) -> list[LintIssue]:
     issues: list[LintIssue] = []
 
     # Try to parse with Jinja2 (catches syntax errors)
-    env = Environment(extensions=JINJA_EXTENSIONS)
+    env = Environment(autoescape=True, extensions=JINJA_EXTENSIONS)
     try:
         env.parse(source)
     except TemplateSyntaxError as e:
-        issues.append(LintIssue(
-            "error", "syntax-error",
-            str(e.message),
-            e.lineno or 0,
-        ))
+        issues.append(
+            LintIssue(
+                "error",
+                "syntax-error",
+                str(e.message),
+                e.lineno or 0,
+            )
+        )
 
     # Pattern checks run on a copy with raw blocks, comments, and string
     # literals blanked out, so literal text is never reported as a defect.
@@ -390,25 +433,37 @@ def lint_file(path: str | Path) -> list[LintIssue]:
     """Lint a Jinja2 template file."""
     p = Path(path)
     if not p.exists():
-        return [LintIssue(
-            "error", "file-not-found", f"File not found: {p}", 0, path=str(p),
-        )]
+        return [
+            LintIssue(
+                "error",
+                "file-not-found",
+                f"File not found: {p}",
+                0,
+                path=str(p),
+            )
+        ]
     try:
         source = p.read_text(encoding="utf-8")
     except UnicodeDecodeError as exc:
-        return [LintIssue(
-            "error", "invalid-encoding",
-            f"File is not valid UTF-8 ({exc.reason} at byte {exc.start}) — re-save it as UTF-8.",
-            0,
-            path=str(p),
-        )]
+        return [
+            LintIssue(
+                "error",
+                "invalid-encoding",
+                f"File is not valid UTF-8 ({exc.reason} at byte {exc.start}) — re-save it as UTF-8.",
+                0,
+                path=str(p),
+            )
+        ]
     except OSError as exc:
-        return [LintIssue(
-            "error", "file-read-error",
-            f"Could not read file: {exc}",
-            0,
-            path=str(p),
-        )]
+        return [
+            LintIssue(
+                "error",
+                "file-read-error",
+                f"Could not read file: {exc}",
+                0,
+                path=str(p),
+            )
+        ]
     issues = lint_source(source)
     for issue in issues:
         issue.path = str(p)

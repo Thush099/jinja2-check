@@ -1,6 +1,8 @@
 """Tests for the Jinja2 linter."""
+
 import pytest
-from jinja2_check import lint_source, lint_file, LintIssue
+
+from jinja2_check import LintIssue, lint_file, lint_source
 
 
 class TestSyntaxErrors:
@@ -18,49 +20,49 @@ class TestSyntaxErrors:
 
 class TestAssignmentInCondition:
     def test_single_equals_flagged(self):
-        source = '{% if x = 5 %}hi{% endif %}'
+        source = "{% if x = 5 %}hi{% endif %}"
         issues = lint_source(source)
         assert any(i.rule == "assignment-in-condition" for i in issues)
 
     def test_double_equals_ok(self):
-        source = '{% if x == 5 %}hi{% endif %}'
+        source = "{% if x == 5 %}hi{% endif %}"
         issues = lint_source(source)
         assert not any(i.rule == "assignment-in-condition" for i in issues)
 
     def test_not_equals_ok(self):
-        source = '{% if x != 5 %}hi{% endif %}'
+        source = "{% if x != 5 %}hi{% endif %}"
         issues = lint_source(source)
         assert not any(i.rule == "assignment-in-condition" for i in issues)
 
     def test_single_equals_after_modulo_flagged(self):
-        source = '{% if count % 2 = 0 %}hi{% endif %}'
+        source = "{% if count % 2 = 0 %}hi{% endif %}"
         issues = lint_source(source)
         assert any(i.rule == "assignment-in-condition" for i in issues)
 
     def test_modulo_comparison_ok(self):
-        source = '{% if count % 2 == 0 %}hi{% endif %}'
+        source = "{% if count % 2 == 0 %}hi{% endif %}"
         issues = lint_source(source)
         assert not any(i.rule == "assignment-in-condition" for i in issues)
 
     def test_multiline_condition_flagged(self):
-        source = '{% if count\n     = 0 %}hi{% endif %}'
+        source = "{% if count\n     = 0 %}hi{% endif %}"
         issues = lint_source(source)
         assert any(i.rule == "assignment-in-condition" and i.line == 1 for i in issues)
 
     def test_single_equals_in_elif_flagged(self):
-        source = '{% if x %}a{% elif x = 5 %}b{% endif %}'
+        source = "{% if x %}a{% elif x = 5 %}b{% endif %}"
         issues = lint_source(source)
         assert any(i.rule == "assignment-in-condition" for i in issues)
 
 
 class TestDeprecatedSyntax:
     def test_string_filter_flagged(self):
-        source = '{{ value|string }}'
+        source = "{{ value|string }}"
         issues = lint_source(source)
         assert any(i.rule == "deprecated-string-filter" for i in issues)
 
     def test_string_filter_after_attribute_access_flagged(self):
-        source = '{{ user.attr|string }}'
+        source = "{{ user.attr|string }}"
         issues = lint_source(source)
         assert any(i.rule == "deprecated-string-filter" for i in issues)
 
@@ -82,17 +84,17 @@ class TestDeprecatedSyntax:
 
 class TestEmptyBlocks:
     def test_empty_if_block(self):
-        source = '{% if x %}{% endif %}'
+        source = "{% if x %}{% endif %}"
         issues = lint_source(source)
         assert any(i.rule == "empty-if-block" for i in issues)
 
     def test_empty_for_block(self):
-        source = '{% for item in items %}{% endfor %}'
+        source = "{% for item in items %}{% endfor %}"
         issues = lint_source(source)
         assert any(i.rule == "empty-for-block" for i in issues)
 
     def test_non_empty_block_ok(self):
-        source = '{% if x %}hello{% endif %}'
+        source = "{% if x %}hello{% endif %}"
         issues = lint_source(source)
         assert not any(i.rule == "empty-if-block" for i in issues)
 
@@ -128,7 +130,7 @@ class TestEmptyBlocks:
 
 class TestSafeFilter:
     def test_safe_filter_flagged(self):
-        source = '{{ content|safe }}'
+        source = "{{ content|safe }}"
         issues = lint_source(source)
         assert any(i.rule == "safe-filter" for i in issues)
 
@@ -143,7 +145,7 @@ class TestSafeFilter:
         assert not any(i.rule == "safe-filter" for i in issues)
 
     def test_no_safe_ok(self):
-        source = '{{ content|e }}'
+        source = "{{ content|e }}"
         issues = lint_source(source)
         assert not any(i.rule == "safe-filter" for i in issues)
 
@@ -151,12 +153,15 @@ class TestSafeFilter:
 class TestBuiltInExtensions:
     """Valid optional Jinja2 tags should not be reported as syntax errors."""
 
-    @pytest.mark.parametrize("source", [
-        "{% trans %}Hello{% endtrans %}",
-        "{% trans count=n %}One{% pluralize %}Many{% endtrans %}",
-        "{% for x in xs %}{% if x %}{% break %}{% endif %}{% endfor %}",
-        "{% for x in xs %}{% if x %}{% continue %}{% endif %}{% endfor %}",
-    ])
+    @pytest.mark.parametrize(
+        "source",
+        [
+            "{% trans %}Hello{% endtrans %}",
+            "{% trans count=n %}One{% pluralize %}Many{% endtrans %}",
+            "{% for x in xs %}{% if x %}{% break %}{% endif %}{% endfor %}",
+            "{% for x in xs %}{% if x %}{% continue %}{% endif %}{% endfor %}",
+        ],
+    )
     def test_optional_tags_parse(self, source):
         assert not any(i.rule == "syntax-error" for i in lint_source(source))
 
@@ -170,19 +175,21 @@ class TestBuiltInExtensions:
 
     def test_trans_block_is_balanced(self):
         source = "{% trans %}Hello{% endtrans %}"
-        assert not any(i.rule in {"unclosed-tag", "unmatched-closing-tag"} for i in lint_source(source))
+        assert not any(
+            i.rule in {"unclosed-tag", "unmatched-closing-tag"} for i in lint_source(source)
+        )
 
 
 class TestCleanTemplate:
     def test_valid_template_no_errors(self):
-        source = '''{% extends "base.html" %}
+        source = """{% extends "base.html" %}
 {% block content %}
   {% if user %}
     <p>Hello {{ user.name|e }}</p>
   {% else %}
     <p>Hello guest</p>
   {% endif %}
-{% endblock %}'''
+{% endblock %}"""
         issues = lint_source(source)
         errors = [i for i in issues if i.severity == "error"]
         assert len(errors) == 0
@@ -205,6 +212,7 @@ class TestLintIssue:
         assert "line 42" in str(issue)
         assert "ERROR" in str(issue)
         assert "test message" in str(issue)
+
 
 class TestLiteralRegions:
     def test_raw_block_content_not_parsed(self):
